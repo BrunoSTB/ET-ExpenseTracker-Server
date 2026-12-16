@@ -160,6 +160,13 @@ format (note to get the connection string from: Direct Connection String, Connec
 }
 ```
 
+Supabase also exposes the `public` schema through its Data API with the
+public `anon` key. The migrations enable Row Level Security, with no policies,
+on every table, so that API returns nothing while the .NET API (the table
+owner) keeps full access. Every migration that creates a table must enable RLS
+on it too. If nothing else uses the Data API, also remove `public` from the
+exposed schemas (Project Settings → Data API).
+
 ### 2. Publish the image to GitHub Container Registry
 
 `.github/workflows/docker.yml` builds the `Dockerfile` and pushes it to
