@@ -112,6 +112,43 @@ public class DatabaseOptionsTests
         error.ErrorMessage.Should().NotContain(connectionString);
     }
 
+    [Fact]
+    public void Validate_WithExistingRootCertificate_ReturnsNoErrors()
+    {
+        // Arrange
+        var certificatePath = Path.GetTempFileName();
+        var options = new DatabaseOptions
+        {
+            ConnectionString = $"{ValidConnectionString}SSL Mode=VerifyFull;Root Certificate={certificatePath}"
+        };
+
+        // Act
+        var results = ModelValidation.Validate(options);
+
+        // Assert
+        File.Delete(certificatePath);
+        results.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Validate_WithMissingRootCertificate_ReturnsErrorNamingThePath()
+    {
+        // Arrange
+        var certificatePath = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.crt");
+        var options = new DatabaseOptions
+        {
+            ConnectionString = $"{ValidConnectionString}SSL Mode=VerifyFull;Root Certificate={certificatePath}"
+        };
+
+        // Act
+        var results = ModelValidation.Validate(options);
+
+        // Assert
+        var error = results.Should().ContainSingle().Which;
+        error.MemberNames.Should().Equal(nameof(DatabaseOptions.ConnectionString));
+        error.ErrorMessage.Should().Contain(certificatePath).And.NotContain("secret");
+    }
+
     private static IConfiguration BuildConfiguration(Dictionary<string, string?> values)
     {
         return new ConfigurationBuilder().AddInMemoryCollection(values).Build();
