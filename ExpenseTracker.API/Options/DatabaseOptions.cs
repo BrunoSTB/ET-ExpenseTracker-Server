@@ -47,6 +47,12 @@ namespace ExpenseTracker.API.Options
                     "The database connection string must specify a Host.",
                     [nameof(ConnectionString)]);
             }
+            else if (!string.IsNullOrWhiteSpace(builder.RootCertificate) && !File.Exists(builder.RootCertificate))
+            {
+                yield return new ValidationResult(
+                    $"The database root certificate '{builder.RootCertificate}' does not exist.",
+                    [nameof(ConnectionString)]);
+            }
         }
     }
 }

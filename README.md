@@ -150,15 +150,26 @@ manual `dotnet ef database update` step is needed. Edit `JWT_SECRET` in
 
 Create a free project on [Neon](https://neon.tech) or [Supabase](https://supabase.com)
 and grab the connection details. Build the connection string in .NET
-format (note to get the connection string from: Direct Connection String, Connection method Session Pooler):
+format (on Supabase: Connect → Direct connection string → Session pooler).
 
-```
-{
-  "ConnectionStrings": {
-    "DefaultConnection": "Host=aws-0-sa-east-1.pooler.supabase.com;Port=5432;Database=postgres;Username=postgres.zixxlxpnxvbyihflykme;Password=[YOUR-PASSWORD];SSL Mode=Require;Trust Server Certificate=true"
-  }
-}
-```
+Always use `SSL Mode=VerifyFull`, which encrypts the connection **and**
+checks that the certificate belongs to the host. `SSL Mode=Require` only
+encrypts: anyone in the network path could impersonate the database.
+`Trust Server Certificate` does nothing in current Npgsql versions; leave it out.
+
+- **Supabase** signs its certificates with its own root CA, which the image
+  ships at `/etc/ssl/supabase/supabase-root-2021.crt` (from `certs/`, valid
+  until April 2031; it must match the one under Project Settings → Database →
+  SSL Configuration):
+
+  ```
+  Host=aws-0-sa-east-1.pooler.supabase.com;Port=5432;Database=postgres;Username=postgres.<project-ref>;Password=<password>;SSL Mode=VerifyFull;Root Certificate=/etc/ssl/supabase/supabase-root-2021.crt
+  ```
+
+- **Neon** uses a public CA, so `SSL Mode=VerifyFull` alone is enough.
+
+If `Root Certificate` points to a file that does not exist, the API refuses to
+start and says so.
 
 Supabase also exposes the `public` schema through its Data API with the
 public `anon` key. The migrations enable Row Level Security, with no policies,
@@ -166,6 +177,18 @@ on every table, so that API returns nothing while the .NET API (the table
 owner) keeps full access. Every migration that creates a table must enable RLS
 on it too. If nothing else uses the Data API, also remove `public` from the
 exposed schemas (Project Settings → Data API).
+
+Other Supabase settings, all in the dashboard:
+
+- **Enforce SSL on incoming connections** (Project Settings → Database), so
+  connections without TLS are refused.
+- **Password**: long and random, generated in the dashboard, stored only as a
+  Container App secret (see `secretref:` below), never in a file.
+- **Network Restrictions** (Project Settings → Database) can limit connections
+  to the Container Apps environment's outbound IPs. Only apply it if those IPs
+  are stable: if they change, the API loses the database.
+- **Backups**: check what the plan includes (frequency, retention, restore)
+  under Database → Backups.
 
 ### 2. Publish the image to GitHub Container Registry
 
@@ -201,8 +224,9 @@ az containerapp create \
   --target-port 8080 \
   --ingress external \
   --min-replicas 0 --max-replicas 1 \
+  --secrets db-connection="<the connection string from step 1>" \
   --env-vars \
-    ConnectionStrings__DefaultConnection="Host=<your-host>;Database=<your-db>;Username=<your-user>;Password=<your-password>;Ssl Mode=Require;" \
+    ConnectionStrings__DefaultConnection=secretref:db-connection \
     JWT_SECRET="<a random secret of at least 32 bytes — do not reuse the local dev value>" \
     JWT_ISSUER="https://your-api-domain.com" \
     JWT_AUDIENCE="https://your-frontend-domain.com" \
