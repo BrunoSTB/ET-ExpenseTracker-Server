@@ -178,17 +178,49 @@ owner) keeps full access. Every migration that creates a table must enable RLS
 on it too. If nothing else uses the Data API, also remove `public` from the
 exposed schemas (Project Settings → Data API).
 
-Other Supabase settings, all in the dashboard:
+Other Supabase settings, all in the dashboard. The production project
+(`sa-east-1`, the same region as the API in `brazilsouth`) is set up as follows:
 
-- **Enforce SSL on incoming connections** (Project Settings → Database), so
-  connections without TLS are refused.
-- **Password**: long and random, generated in the dashboard, stored only as a
-  Container App secret (see `secretref:` below), never in a file.
-- **Network Restrictions** (Project Settings → Database) can limit connections
-  to the Container Apps environment's outbound IPs. Only apply it if those IPs
-  are stable: if they change, the API loses the database.
-- **Backups**: check what the plan includes (frequency, retention, restore)
-  under Database → Backups.
+- **Enforce SSL on incoming connections** (Project Settings → Database): on,
+  so connections without TLS are refused. The API connects with
+  `SSL Mode=VerifyFull` through the Session pooler.
+- **Password**: long and random, generated in the dashboard, stored only as the
+  Container App secret `db-connection` (see `secretref:` below), never in a
+  file. After changing it, run `az containerapp secret set` and restart the
+  active revision (`az containerapp revision restart`).
+- **Network Restrictions**: not applied. A Consumption-only Container Apps
+  environment has no stable outbound IP, so restricting the database to it
+  could cut the API off without warning. A fixed IP would need workload
+  profiles and a NAT Gateway (monthly cost).
+- **Backups**: the Free plan has none. While the owner is the only user, the
+  risk is accepted and backups are manual (below). Revisit this before other
+  people sign up, or when moving the database (Azure Database for PostgreSQL
+  includes automated backups).
+
+#### Manual backup
+
+Take a dump before risky changes, such as a deploy with a migration. Use a
+`pg_dump` at least as new as the server (`SELECT version();` in the SQL
+editor), for example through Docker. The `--schema=public` flag keeps only the
+app's tables, not Supabase's own schemas, and `--no-privileges` leaves out the grants to Supabase roles (`anon`, `authenticated`) that a local database does not have:
+
+```bash
+docker run --rm -it -v "$PWD:/backup" -v "$PWD/certs:/certs:ro" postgres:17 pg_dump "host=aws-0-sa-east-1.pooler.supabase.com port=5432 dbname=postgres user=postgres.<project-ref> sslmode=verify-full sslrootcert=/certs/supabase-root-2021.crt" --schema=public --format=custom --no-owner --no-privileges --file=/backup/expense-tracker-YYYY-MM-DD.dump
+```
+
+`pg_dump` asks for the password. On Windows `cmd`, replace `$PWD` with `%cd%`.
+
+The dump holds personal data and password hashes: keep it encrypted (for
+example in a password-protected archive), outside the repository, and delete
+old dumps. Data a user deletes only disappears from a dump when the dump is
+deleted.
+
+To check a dump, restore it into the local database from `docker compose`:
+
+```bash
+docker compose cp expense-tracker-YYYY-MM-DD.dump db:/tmp/backup.dump
+docker compose exec db pg_restore --clean --if-exists --no-owner -U postgres -d ExpenseTracker /tmp/backup.dump
+```
 
 ### 2. Publish the image to GitHub Container Registry
 
