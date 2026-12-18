@@ -5,11 +5,15 @@ using ExpenseTracker.Application.IRepositories;
 using ExpenseTracker.Application.Services;
 using ExpenseTracker.Infrastructure.DbConfiguration;
 using ExpenseTracker.Infrastructure.Repositories;
+using ExpenseTracker.API.Helpers;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Microsoft.OpenApi.Models;
 using System.Text.Json.Serialization;
+using System.Threading.RateLimiting;
 using AspNetCorsOptions = Microsoft.AspNetCore.Cors.Infrastructure.CorsOptions;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -86,6 +90,40 @@ builder.Services.AddOptions<JwtBearerOptions>(JwtBearerDefaults.AuthenticationSc
     .Configure<IOptions<JwtOptions>>((bearer, jwt) =>
         bearer.TokenValidationParameters = jwt.Value.CreateValidationParameters());
 
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor;
+    options.ForwardLimit = 1;
+    options.KnownProxies.Clear();
+    options.KnownIPNetworks.Clear();
+});
+
+builder.Services.AddOptions<RateLimitOptions>()
+    .Configure<IConfiguration>((options, configuration) => options.Load(configuration))
+    .ValidateDataAnnotations()
+    .ValidateOnStart();
+builder.Services.AddRateLimiter(_ => { });
+builder.Services.AddOptions<RateLimiterOptions>()
+    .Configure<IOptions<RateLimitOptions>>((limiter, limits) =>
+    {
+        limiter.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+        limiter.OnRejected = RateLimitRejectedHandler.OnRejected;
+        limiter.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(context =>
+            RateLimitPartition.GetFixedWindowLimiter(RateLimitPartitions.ByUserOrClientIp(context), _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = limits.Value.GlobalPermitLimit,
+                Window = limits.Value.GlobalWindow,
+                QueueLimit = 0
+            }));
+        limiter.AddPolicy(RateLimitOptions.AuthPolicyName, context =>
+            RateLimitPartition.GetFixedWindowLimiter(RateLimitPartitions.ByClientIp(context), _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = limits.Value.AuthPermitLimit,
+                Window = limits.Value.AuthWindow,
+                QueueLimit = 0
+            }));
+    });
+
 builder.Services.AddScoped<IUserRepository, UserRepository>();
 builder.Services.AddScoped<IUserService, UserService>();
 
@@ -107,6 +145,7 @@ if (app.Services.GetRequiredService<IOptions<DatabaseOptions>>().Value.MigrateOn
     db.Database.Migrate();
 }
 
+app.UseForwardedHeaders();
 app.UseExceptionHandler();
 app.UseStatusCodePages();
 
@@ -120,6 +159,7 @@ app.UseHttpsRedirection();
 app.UseCors(CorsOptions.PolicyName);
 
 app.UseAuthentication();
+app.UseRateLimiter();
 app.UseAuthorization();
 
 app.MapControllers();

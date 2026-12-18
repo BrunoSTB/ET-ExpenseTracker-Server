@@ -56,6 +56,10 @@ The following environment variables must be set before running:
 | `JWT_AUDIENCE` | Optional. Token audience (default `ExpenseTracker.Client`) |
 | `JWT_EXPIRATION_MINUTES` | Optional. Token lifetime in minutes (default `43200`, 30 days) |
 | `CORSOrigins` | Comma-separated list of allowed frontend origins, each as `scheme://host[:port]` (no path or trailing slash) |
+| `RateLimit__AuthPermitLimit` | Optional. Requests per client IP allowed on `User/Login` and `User/Register` together in each window (default `10`) |
+| `RateLimit__AuthWindowSeconds` | Optional. Window of that limit in seconds (default `60`) |
+| `RateLimit__GlobalPermitLimit` | Optional. Requests allowed on any endpoint in each window, per user when authenticated and per client IP otherwise (default `120`) |
+| `RateLimit__GlobalWindowSeconds` | Optional. Window of the global limit in seconds (default `60`) |
 
 ## Getting Started
 
@@ -320,3 +324,27 @@ Authorization: Bearer <token>
 ```
 
 Tokens are valid for **30 days**.
+
+## Rate limiting
+
+Every endpoint has a global limit (default 120 requests per minute, per user
+when authenticated and per client IP otherwise). `POST /user/Login` and
+`POST /user/Register` also share a stricter limit per client IP (default 10
+per minute). Over a limit the API answers `429 Too Many Requests` as
+`application/problem+json` with a `Retry-After` header in seconds. The
+limits are fixed windows kept in memory, so each replica counts on its own
+and the counters reset when the app restarts or scales to zero; with
+`--max-replicas 1` there is a single counter.
+
+### Client IP behind the Container Apps ingress
+
+The ingress proxy connects to the container from Azure's internal network and
+appends the real client IP to `X-Forwarded-For`. The API trusts exactly one
+hop (`ForwardLimit = 1`): it takes only the rightmost entry, the one the
+ingress added, and ignores anything a client put in the header itself, so
+sending a fake `X-Forwarded-For` does not change the IP the limit is counted
+against. `KnownProxies`/`KnownIPNetworks` are left empty because the ingress
+has no fixed address; this is safe only because the container is reachable
+exclusively through the ingress. If another proxy (Front Door, Cloudflare,
+API Management) is put in front of it, raise `ForwardLimit` in `Program.cs`
+to the number of proxies.
