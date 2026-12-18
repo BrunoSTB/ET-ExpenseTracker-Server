@@ -1,12 +1,14 @@
 ﻿using ExpenseTracker.API.Controllers.RequestModels;
 using ExpenseTracker.API.Dtos;
 using ExpenseTracker.API.Helpers;
+using ExpenseTracker.API.Options;
 using ExpenseTracker.API.Services;
 using ExpenseTracker.Application.Exceptions;
 using ExpenseTracker.Application.Services;
 using ExpenseTracker.Domain.Models;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace ExpenseTracker.API.Controllers
 {
@@ -74,6 +76,7 @@ namespace ExpenseTracker.API.Controllers
 
         [HttpPost]
         [Route("Register")]
+        [EnableRateLimiting(RateLimitOptions.AuthPolicyName)]
         public async Task<ActionResult<UserDto>> Create([FromBody] CreateUserRequestModel requestBody)
         {
             var user = new User(requestBody.Username, requestBody.Password)
@@ -97,6 +100,7 @@ namespace ExpenseTracker.API.Controllers
 
         [HttpPost]
         [Route("Login")]
+        [EnableRateLimiting(RateLimitOptions.AuthPolicyName)]
         public async Task<ActionResult<LoginDto>> Login([FromBody] LoginRequestModel requestBody)
         {
             var userRequest = new User(requestBody.Username, requestBody.Password);

@@ -20,8 +20,11 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
     public IBillRepository BillRepository { get; } = Substitute.For<IBillRepository>();
     public TimeProvider TimeProvider { get; } = Substitute.For<TimeProvider>();
 
-    public CustomWebApplicationFactory()
+    private readonly IReadOnlyDictionary<string, string> _settings;
+
+    public CustomWebApplicationFactory(IReadOnlyDictionary<string, string>? settings = null)
     {
+        _settings = settings ?? new Dictionary<string, string>();
         TimeProvider.GetUtcNow().Returns(Now);
     }
 
@@ -44,6 +47,10 @@ public class CustomWebApplicationFactory : WebApplicationFactory<Program>
         builder.UseSetting("JWT_ISSUER", JwtIssuer);
         builder.UseSetting("JWT_AUDIENCE", JwtAudience);
         builder.UseSetting("JWT_EXPIRATION_MINUTES", "60");
+        foreach (var (key, value) in _settings)
+        {
+            builder.UseSetting(key, value);
+        }
 
         builder.ConfigureTestServices(services =>
         {
